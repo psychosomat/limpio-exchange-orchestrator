@@ -1,15 +1,52 @@
 package websocket
 
 import (
+	"container/heap"
 	"context"
 	"sync"
 	"time"
 )
 
 const (
-	maxSymbolsPerProvider = 500
-	StartStaggerMs       = 180
+	defaultMaxSymbolsPerProvider = 500
+	defaultStartStaggerMs        = 180
+	defaultBatchSize             = 50
 )
+
+// tempSubItem represents a temporary subscription with priority for heap operations
+type tempSubItem struct {
+	symbol string
+	expiry time.Time
+	index  int // for heap operations
+}
+
+// tempSubHeap implements heap.Interface for priority queue of temporary subscriptions
+type tempSubHeap []*tempSubItem
+
+func (h tempSubHeap) Len() int           { return len(h) }
+func (h tempSubHeap) Less(i, j int) bool { return h[i].expiry.Before(h[j].expiry) }
+func (h tempSubHeap) Swap(i, j int) {
+	h[i], h[j] = h[j], h[i]
+	h[i].index = i
+	h[j].index = j
+}
+
+func (h *tempSubHeap) Push(x interface{}) {
+	n := len(*h)
+	item := x.(*tempSubItem)
+	item.index = n
+	*h = append(*h, item)
+}
+
+func (h *tempSubHeap) Pop() interface{} {
+	old := *h
+	n := len(old)
+	item := old[n-1]
+	old[n-1] = nil  // avoid memory leak
+	item.index = -1 // for safety
+	*h = old[0 : n-1]
+	return item
+}
 
 // WSManager manages websocket connections to multiple exchanges
 type WSManager struct {
@@ -17,21 +54,28 @@ type WSManager struct {
 	Cache          Cache
 	Logger         Logger
 	Mu             sync.RWMutex
-	TempSubs       map[string]time.Time
-	SubDuration    time.Duration
-	MaxTempSubs    int
+	TempSubs       map[string]time.Time // kept for quick existence checks
+	TempSubHeap    *tempSubHeap         // priority queue for O(log n) pruning
+	Config         ManagerConfig
 	ConnectedNames sync.Map
 }
 
-// NewWSManager creates a new WebSocket Manager
+// NewWSManager creates a new WebSocket Manager with default configuration
 func NewWSManager(c Cache, l Logger) *WSManager {
+	return NewWSManagerWithConfig(c, l, DefaultManagerConfig())
+}
+
+// NewWSManagerWithConfig creates a new WebSocket Manager with custom configuration
+func NewWSManagerWithConfig(c Cache, l Logger, config ManagerConfig) *WSManager {
+	h := &tempSubHeap{}
+	heap.Init(h)
 	return &WSManager{
 		Providers:   make(map[string][]WebSocketProvider),
 		Cache:       c,
 		Logger:      l,
 		TempSubs:    make(map[string]time.Time),
-		SubDuration: 4 * time.Hour,
-		MaxTempSubs: 1000,
+		TempSubHeap: h,
+		Config:      config,
 	}
 }
 
@@ -65,7 +109,7 @@ func (m *WSManager) Start(ctx context.Context) {
 
 	for i, p := range ordered {
 		provider := p
-		delay := time.Duration(i) * StartStaggerMs * time.Millisecond
+		delay := time.Duration(i) * time.Duration(m.Config.StartStaggerMs) * time.Millisecond
 		go func() {
 			if delay > 0 {
 				select {
@@ -92,36 +136,60 @@ func (m *WSManager) Start(ctx context.Context) {
 
 // SubscribeToPair ensures a pair is subscribed to
 func (m *WSManager) SubscribeToPair(symbol string) {
-	m.Mu.Lock()
-	if _, ok := m.TempSubs[symbol]; ok {
-		m.TempSubs[symbol] = time.Now().Add(m.SubDuration)
-		m.Mu.Unlock()
+	m.SubscribeToPairs([]string{symbol})
+}
+
+// SubscribeToPairs ensures multiple pairs are subscribed to with batching
+func (m *WSManager) SubscribeToPairs(symbols []string) {
+	if len(symbols) == 0 {
 		return
 	}
 
-	if len(m.TempSubs) >= m.MaxTempSubs {
-		var oldestSymbol string
-		var oldestTime time.Time
-		first := true
-		for sym, expiry := range m.TempSubs {
-			if first || expiry.Before(oldestTime) {
-				oldestSymbol = sym
-				oldestTime = expiry
-				first = false
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+
+	// Process each symbol
+	var newSymbols []string
+	for _, symbol := range symbols {
+		// If already subscribed, update expiry and fix heap
+		if _, ok := m.TempSubs[symbol]; ok {
+			m.TempSubs[symbol] = time.Now().Add(m.Config.SubDuration)
+			// Find and update the item in the heap
+			for i, item := range *m.TempSubHeap {
+				if item.symbol == symbol {
+					item.expiry = time.Now().Add(m.Config.SubDuration)
+					heap.Fix(m.TempSubHeap, i)
+					break
+				}
 			}
+			continue
 		}
-		if oldestSymbol != "" {
-			delete(m.TempSubs, oldestSymbol)
+
+		// If at capacity, remove oldest using heap (O(log n))
+		if len(m.TempSubs) >= m.Config.MaxTempSubs && m.TempSubHeap.Len() > 0 {
+			oldest := heap.Pop(m.TempSubHeap).(*tempSubItem)
+			delete(m.TempSubs, oldest.symbol)
 		}
+
+		// Add new subscription
+		expiry := time.Now().Add(m.Config.SubDuration)
+		m.TempSubs[symbol] = expiry
+		heap.Push(m.TempSubHeap, &tempSubItem{symbol: symbol, expiry: expiry})
+		newSymbols = append(newSymbols, symbol)
 	}
 
-	m.TempSubs[symbol] = time.Now().Add(m.SubDuration)
+	// If no new symbols to subscribe, return
+	if len(newSymbols) == 0 {
+		return
+	}
+
+	// Get all providers for subscription
 	var allProviders []WebSocketProvider
 	for _, list := range m.Providers {
 		allProviders = append(allProviders, list...)
 	}
-	m.Mu.Unlock()
 
+	// Batch subscriptions to each provider
 	semaphore := make(chan struct{}, 5)
 	var wg sync.WaitGroup
 	for _, p := range allProviders {
@@ -130,14 +198,23 @@ func (m *WSManager) SubscribeToPair(symbol string) {
 			defer wg.Done()
 			semaphore <- struct{}{}
 			defer func() { <-semaphore }()
-			provider.Subscribe([]string{symbol})
+
+			// Subscribe in batches
+			for i := 0; i < len(newSymbols); i += m.Config.BatchSize {
+				end := i + m.Config.BatchSize
+				if end > len(newSymbols) {
+					end = len(newSymbols)
+				}
+				batch := newSymbols[i:end]
+				provider.Subscribe(batch)
+			}
 		}(p)
 	}
 	go func() { wg.Wait() }()
 }
 
 func (m *WSManager) cleanupLoop(ctx context.Context) {
-	ticker := time.NewTicker(15 * time.Minute)
+	ticker := time.NewTicker(m.Config.CleanupInterval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -154,12 +231,20 @@ func (m *WSManager) pruneSubscriptions() {
 	defer m.Mu.Unlock()
 	now := time.Now()
 	var toUnsub []string
-	for symbol, expiry := range m.TempSubs {
-		if now.After(expiry) {
-			toUnsub = append(toUnsub, symbol)
-			delete(m.TempSubs, symbol)
+
+	// Use heap to efficiently find and remove expired subscriptions (O(log n) per removal)
+	for m.TempSubHeap.Len() > 0 {
+		oldest := (*m.TempSubHeap)[0]
+		if now.After(oldest.expiry) {
+			heap.Pop(m.TempSubHeap)
+			delete(m.TempSubs, oldest.symbol)
+			toUnsub = append(toUnsub, oldest.symbol)
+		} else {
+			// Since heap is ordered by expiry, if oldest is not expired, none are
+			break
 		}
 	}
+
 	if len(toUnsub) > 0 {
 		for _, list := range m.Providers {
 			for _, p := range list {
@@ -184,7 +269,7 @@ func (m *WSManager) ReconnectAll(ctx context.Context) {
 
 	for i, p := range allProviders {
 		provider := p
-		delay := time.Duration(i) * StartStaggerMs * time.Millisecond
+		delay := time.Duration(i) * time.Duration(m.Config.StartStaggerMs) * time.Millisecond
 		go func() {
 			if delay > 0 {
 				select {

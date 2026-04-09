@@ -30,11 +30,11 @@ func TestNewWSManager(t *testing.T) {
 		t.Error("Expected logger to be set correctly")
 	}
 
-	if manager.SubDuration != 4*time.Hour {
+	if manager.Config.SubDuration != 4*time.Hour {
 		t.Error("Expected default subscription duration to be 4 hours")
 	}
 
-	if manager.MaxTempSubs != 1000 {
+	if manager.Config.MaxTempSubs != 1000 {
 		t.Error("Expected max temp subscriptions to be 1000")
 	}
 }

@@ -98,10 +98,10 @@ func (m *MockCache) Clear() {
 
 // MockWebSocketProvider implements websocket.WebSocketProvider interface for testing
 type MockWebSocketProvider struct {
-	name      string
-	connected bool
-	subs      map[string]bool
-	mu        sync.Mutex
+	name       string
+	connected  bool
+	subs       map[string]bool
+	mu         sync.Mutex
 	connectErr error
 	closeErr   error
 	subErr     error

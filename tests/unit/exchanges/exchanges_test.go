@@ -46,11 +46,15 @@ func TestBinanceWS_Subscribe(t *testing.T) {
 	binance := exchanges.NewBinanceWS(cache, logger, bus)
 
 	err := binance.Subscribe([]string{"BTCUSDT", "ETHUSDT"})
-	if err != nil {
-		t.Errorf("Expected no error, got %v", err)
+	// ConnectionError is expected when connection is not established
+	if err == nil {
+		t.Error("Expected ConnectionError when connection not established")
+	}
+	if _, ok := err.(*websocket.ConnectionError); !ok {
+		t.Errorf("Expected ConnectionError, got %T", err)
 	}
 
-	// Check that symbols were added to subscriptions
+	// Check that symbols were still added to subscriptions
 	binance.Mu.Lock()
 	defer binance.Mu.Unlock()
 

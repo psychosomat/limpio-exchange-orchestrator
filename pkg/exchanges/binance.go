@@ -3,7 +3,6 @@ package exchanges
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,95 +16,57 @@ const (
 	BinanceBaseURL = "wss://stream.binance.com:9443/stream?streams=!ticker@arr"
 )
 
-type BinanceWS struct {
-	Conn            *gorilla.Conn
-	Cache           websocket.Cache
-	Bus             websocket.TickerEventBus
-	Logger          websocket.Logger
-	Mu              sync.Mutex
-	Subs            map[string]bool
-	Done            chan struct{}
-	DoneOnce        sync.Once
-	LastConnectTime time.Time
-	ReadLoopRunning bool
-}
+// binanceConfig implements ExchangeConfig for Binance
+type binanceConfig struct{}
 
-func NewBinanceWS(c websocket.Cache, l websocket.Logger, Bus websocket.TickerEventBus) *BinanceWS {
-	return &BinanceWS{
-		Cache:          c,
-		Bus:            Bus,
-		Logger:         l,
-		Done:           make(chan struct{}),
-		Subs:           make(map[string]bool),
-	}
-}
-
-func (b *BinanceWS) Name() string {
+func (c *binanceConfig) GetName() string {
 	return "Binance"
 }
 
-func (b *BinanceWS) Connect(ctx context.Context) error {
-	b.Mu.Lock()
-	defer b.Mu.Unlock()
+func (c *binanceConfig) GetBaseURL() string {
+	return BinanceBaseURL
+}
 
-	if b.Conn != nil {
-		return nil
-	}
+func (c *binanceConfig) BuildSubscribeMessage(symbols []string) (interface{}, error) {
+	// Binance streams all tickers via !ticker@arr, so no subscribe message needed
+	return nil, nil
+}
 
-	dialer := gorilla.DefaultDialer
-	conn, _, err := dialer.DialContext(ctx, BinanceBaseURL, nil)
-	if err != nil {
-		return fmt.Errorf("binance dial error: %w", err)
-	}
+func (c *binanceConfig) ParseTickerMessage(data []byte) (websocket.TickerEvent, error) {
+	// Not used - Binance overrides readLoop to handle arrays
+	return websocket.TickerEvent{}, nil
+}
 
-	b.Conn = conn
-	b.LastConnectTime = time.Now()
-	b.Done = make(chan struct{})
-	b.DoneOnce = sync.Once{}
+func (c *binanceConfig) NeedsPing() bool {
+	return false
+}
 
-	if !b.ReadLoopRunning {
-		go b.readLoop()
-		b.ReadLoopRunning = true
-	}
+func (c *binanceConfig) GetPingInterval() time.Duration {
+	return 0
+}
 
+func (c *binanceConfig) BuildPingMessage() interface{} {
 	return nil
 }
 
-func (b *BinanceWS) Subscribe(symbols []string) error {
-	b.Mu.Lock()
-	defer b.Mu.Unlock()
-
-	// Binance streams all tickers via !ticker@arr, so we only toggle local filters.
-	for _, s := range symbols {
-		b.Subs[strings.ToUpper(s)] = true
-	}
-	return nil
+func (c *binanceConfig) GetReconnectDelay() time.Duration {
+	return 2 * time.Second
 }
 
-func (b *BinanceWS) Unsubscribe(symbols []string) error {
-	b.Mu.Lock()
-	defer b.Mu.Unlock()
-	for _, s := range symbols {
-		delete(b.Subs, strings.ToUpper(s))
-	}
-	return nil
+// BinanceWS is a WebSocket provider for Binance
+type BinanceWS struct {
+	*BaseProvider
 }
 
-func (b *BinanceWS) Close() error {
-	b.Mu.Lock()
-	defer b.Mu.Unlock()
-	b.DoneOnce.Do(func() {
-		close(b.Done)
-	})
-	if b.Conn != nil {
-		err := b.Conn.Close()
-		b.Conn = nil
-		return err
+func NewBinanceWS(c websocket.Cache, l websocket.Logger, bus websocket.TickerEventBus) *BinanceWS {
+	config := &binanceConfig{}
+	return &BinanceWS{
+		BaseProvider: NewBaseProvider(c, l, bus, config),
 	}
-	return nil
 }
 
-func (b *BinanceWS) readLoop() {
+// readLoop overrides the base implementation to handle Binance's array-based ticker messages
+func (b *BinanceWS) readLoop(ctx context.Context) {
 	defer func() {
 		b.Mu.Lock()
 		b.ReadLoopRunning = false
@@ -114,15 +75,21 @@ func (b *BinanceWS) readLoop() {
 
 	for {
 		select {
+		case <-ctx.Done():
+			return
 		case <-b.Done:
 			return
 		default:
-			if b.Conn == nil {
+			b.Mu.Lock()
+			conn := b.Conn
+			b.Mu.Unlock()
+
+			if conn == nil {
 				time.Sleep(time.Second)
 				continue
 			}
 
-			_, message, err := b.Conn.ReadMessage()
+			_, message, err := conn.ReadMessage()
 			if err != nil {
 				b.Logger.Error("Binance read error: %v", err)
 				b.handleDisconnect()
@@ -154,7 +121,7 @@ func (b *BinanceWS) readLoop() {
 					qVol, _ := strconv.ParseFloat(ticker.QuoteVolume, 64)
 					bVol, _ := strconv.ParseFloat(ticker.BaseVolume, 64)
 
-					b.Bus.Send(context.Background(), websocket.TickerEvent{
+					b.Bus.Send(ctx, websocket.TickerEvent{
 						Symbol:      symbol,
 						Source:      "Binance",
 						Price:       price,
@@ -167,15 +134,30 @@ func (b *BinanceWS) readLoop() {
 	}
 }
 
-func (b *BinanceWS) handleDisconnect() {
+// Connect overrides base to not start ping loop and start custom readLoop
+func (b *BinanceWS) Connect(ctx context.Context) error {
 	b.Mu.Lock()
-	if b.Conn != nil {
-		b.Conn.Close()
-		b.Conn = nil
-	}
-	b.Mu.Unlock()
+	defer b.Mu.Unlock()
 
-	// Simple backoff
-	time.Sleep(2 * time.Second)
-	b.Connect(context.Background())
+	if b.Conn != nil {
+		return nil
+	}
+
+	dialer := gorilla.DefaultDialer
+	conn, _, err := dialer.DialContext(ctx, b.config.GetBaseURL(), nil)
+	if err != nil {
+		return err
+	}
+
+	b.Conn = conn
+	b.LastConnectTime = time.Now()
+	b.Done = make(chan struct{})
+	b.DoneOnce = sync.Once{}
+
+	if !b.ReadLoopRunning {
+		go b.readLoop(ctx)
+		b.ReadLoopRunning = true
+	}
+
+	return nil
 }

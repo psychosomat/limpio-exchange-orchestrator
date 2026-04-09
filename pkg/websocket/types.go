@@ -15,8 +15,8 @@ type WebSocketProvider interface {
 
 // TickerEvent is a single tick from an exchange WS
 type TickerEvent struct {
-	Symbol      string  // e.g. BTCUSDT
-	Source      string  // exchange name
+	Symbol      string // e.g. BTCUSDT
+	Source      string // exchange name
 	Price       float64
 	QuoteVolume float64 // volume in quote (USDT)
 	BaseVolume  float64 // base volume (optional)

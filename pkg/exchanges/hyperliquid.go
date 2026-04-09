@@ -1,43 +1,26 @@
 package exchanges
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
-	gorilla "github.com/gorilla/websocket"
 	"github.com/psychosomat/limpio-exchange-orchestrator/pkg/websocket"
 )
 
 const HyperliquidBaseURL = "wss://api.hyperliquid.xyz/ws"
 
-type HyperliquidWS struct {
-	Conn            *gorilla.Conn
-	Cache           websocket.Cache
-	Bus             websocket.TickerEventBus
-	Logger          websocket.Logger
-	Mu              sync.Mutex
-	Done            chan struct{}
-	DoneOnce        sync.Once
-	Subs            map[string]bool
-	LastConnectTime time.Time
-	ReadLoopRunning bool
+// hyperliquidConfig implements ExchangeConfig for Hyperliquid
+type hyperliquidConfig struct{}
+
+func (c *hyperliquidConfig) GetName() string {
+	return "Hyperliquid"
 }
 
-func NewHyperliquidWS(c websocket.Cache, l websocket.Logger, Bus websocket.TickerEventBus) *HyperliquidWS {
-	return &HyperliquidWS{
-		Cache:  c,
-		Bus:    Bus,
-		Logger: l,
-		Done:   make(chan struct{}),
-		Subs:   make(map[string]bool),
-	}
+func (c *hyperliquidConfig) GetBaseURL() string {
+	return HyperliquidBaseURL
 }
-
-func (h *HyperliquidWS) Name() string { return "Hyperliquid" }
 
 func normalizeHL(s string) string {
 	s = strings.ToUpper(s)
@@ -45,38 +28,69 @@ func normalizeHL(s string) string {
 	return s
 }
 
-func (h *HyperliquidWS) Connect(ctx context.Context) error {
-	h.Mu.Lock()
-	defer h.Mu.Unlock()
-
-	if h.Conn != nil {
-		h.Conn.Close()
-		h.Conn = nil
+func (c *hyperliquidConfig) BuildSubscribeMessage(symbols []string) (interface{}, error) {
+	// Hyperliquid sends individual subscription messages
+	// This returns the first symbol's message, actual implementation needs to loop
+	if len(symbols) == 0 {
+		return nil, nil
 	}
-
-	select {
-	case <-h.Done:
-		h.Done = make(chan struct{})
-		h.DoneOnce = sync.Once{}
-	default:
+	s := normalizeHL(symbols[0])
+	msg := map[string]interface{}{
+		"method": "Subscribe",
+		"Subscription": map[string]interface{}{
+			"type": "l2Book",
+			"coin": s,
+		},
 	}
-
-	conn, _, err := gorilla.DefaultDialer.Dial(HyperliquidBaseURL, nil)
-	if err != nil {
-		return err
-	}
-	h.Conn = conn
-	h.LastConnectTime = time.Now()
-
-	if !h.ReadLoopRunning {
-		h.ReadLoopRunning = true
-		go h.readLoop(ctx)
-		go h.pingLoop(ctx)
-	}
-
-	return nil
+	return msg, nil
 }
 
+func (c *hyperliquidConfig) ParseTickerMessage(data []byte) (websocket.TickerEvent, error) {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return websocket.TickerEvent{}, err
+	}
+
+	if channel, ok := raw["channel"].(string); ok && channel == "l2Book" {
+		if data, ok := raw["data"].(map[string]interface{}); ok {
+			coin, _ := data["coin"].(string)
+			return websocket.TickerEvent{
+				Symbol: coin,
+			}, nil
+		}
+	}
+	return websocket.TickerEvent{}, nil
+}
+
+func (c *hyperliquidConfig) NeedsPing() bool {
+	return true
+}
+
+func (c *hyperliquidConfig) GetPingInterval() time.Duration {
+	return 30 * time.Second
+}
+
+func (c *hyperliquidConfig) BuildPingMessage() interface{} {
+	return map[string]interface{}{"method": "ping"}
+}
+
+func (c *hyperliquidConfig) GetReconnectDelay() time.Duration {
+	return 2 * time.Second
+}
+
+// HyperliquidWS is a WebSocket provider for Hyperliquid
+type HyperliquidWS struct {
+	*BaseProvider
+}
+
+func NewHyperliquidWS(c websocket.Cache, l websocket.Logger, bus websocket.TickerEventBus) *HyperliquidWS {
+	config := &hyperliquidConfig{}
+	return &HyperliquidWS{
+		BaseProvider: NewBaseProvider(c, l, bus, config),
+	}
+}
+
+// Subscribe overrides base to handle individual subscriptions
 func (h *HyperliquidWS) Subscribe(symbols []string) error {
 	h.Mu.Lock()
 	defer h.Mu.Unlock()
@@ -105,6 +119,7 @@ func (h *HyperliquidWS) Subscribe(symbols []string) error {
 	return nil
 }
 
+// Unsubscribe overrides base to use normalizeHL
 func (h *HyperliquidWS) Unsubscribe(symbols []string) error {
 	h.Mu.Lock()
 	defer h.Mu.Unlock()
@@ -112,86 +127,4 @@ func (h *HyperliquidWS) Unsubscribe(symbols []string) error {
 		delete(h.Subs, normalizeHL(s))
 	}
 	return nil
-}
-
-func (h *HyperliquidWS) Close() error {
-	h.Mu.Lock()
-	defer h.Mu.Unlock()
-	h.DoneOnce.Do(func() { close(h.Done) })
-	if h.Conn != nil {
-		h.Conn.Close()
-		h.Conn = nil
-	}
-	h.ReadLoopRunning = false
-	return nil
-}
-
-func (h *HyperliquidWS) readLoop(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-h.Done:
-			return
-		default:
-			h.Mu.Lock()
-			Conn := h.Conn
-			h.Mu.Unlock()
-			if Conn == nil {
-				time.Sleep(time.Second)
-				continue
-			}
-
-			_, message, err := Conn.ReadMessage()
-			if err != nil {
-				h.handleDisconnect()
-				continue
-			}
-
-			var raw map[string]interface{}
-			if err := json.Unmarshal(message, &raw); err != nil {
-				continue
-			}
-
-			if channel, ok := raw["channel"].(string); ok && channel == "l2Book" {
-				if data, ok := raw["data"].(map[string]interface{}); ok {
-					coin, _ := data["coin"].(string)
-					h.Bus.Send(ctx, websocket.TickerEvent{
-						Symbol: coin,
-						Source: "Hyperliquid",
-					})
-				}
-			}
-		}
-	}
-}
-
-func (h *HyperliquidWS) pingLoop(ctx context.Context) {
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-h.Done:
-			return
-		case <-ticker.C:
-			h.Mu.Lock()
-			if h.Conn != nil {
-				_ = h.Conn.WriteJSON(map[string]interface{}{"method": "ping"})
-			}
-			h.Mu.Unlock()
-		}
-	}
-}
-
-func (h *HyperliquidWS) handleDisconnect() {
-	h.Mu.Lock()
-	if h.Conn != nil {
-		h.Conn.Close()
-		h.Conn = nil
-	}
-	h.Mu.Unlock()
-	time.Sleep(2 * time.Second)
-	h.Connect(context.Background())
 }

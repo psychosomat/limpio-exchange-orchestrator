@@ -18,45 +18,33 @@ const (
 	KuCoinTokenURL = "https://api.kucoin.com/api/v1/bullet-public"
 )
 
-type KuCoinWS struct {
-	Conn            *gorilla.Conn
-	Cache           websocket.Cache
-	Bus             websocket.TickerEventBus
-	Logger          websocket.Logger
-	Mu              sync.Mutex
-	Done            chan struct{}
-	DoneOnce        sync.Once
-	Subs            map[string]bool
-	LastConnectTime time.Time
-	pingStarted     bool
-	PingLoopStop    chan struct{}
-	ReadLoopRunning bool
-	token           string
-	tokenExpiry     time.Time
-	wsEndpoint      string
-	httpClient      *http.Client
+// kucoinConfig implements ExchangeConfig for KuCoin
+type kucoinConfig struct {
+	token       string
+	tokenExpiry time.Time
+	wsEndpoint  string
+	httpClient  *http.Client
 }
 
-func NewKuCoinWS(c websocket.Cache, l websocket.Logger, Bus websocket.TickerEventBus) *KuCoinWS {
-	return &KuCoinWS{
-		Cache:  c,
-		Bus:    Bus,
-		Logger: l,
-		Done:   make(chan struct{}),
-		Subs:   make(map[string]bool),
-		PingLoopStop:  make(chan struct{}),
+func NewKucoinConfig() *kucoinConfig {
+	return &kucoinConfig{
 		httpClient: &http.Client{
 			Timeout: 10 * time.Second,
 		},
 	}
 }
 
-func (k *KuCoinWS) Name() string {
+func (c *kucoinConfig) GetName() string {
 	return "KuCoin"
 }
 
-func (k *KuCoinWS) getToken(ctx context.Context) error {
-	if k.token != "" && time.Now().Before(k.tokenExpiry.Add(-5*time.Minute)) {
+func (c *kucoinConfig) GetBaseURL() string {
+	// KuCoin requires dynamic URL with token, handled in Connect override
+	return ""
+}
+
+func (c *kucoinConfig) getToken(ctx context.Context) error {
+	if c.token != "" && time.Now().Before(c.tokenExpiry.Add(-5*time.Minute)) {
 		return nil
 	}
 
@@ -66,7 +54,7 @@ func (k *KuCoinWS) getToken(ctx context.Context) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := k.httpClient.Do(req)
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -89,12 +77,77 @@ func (k *KuCoinWS) getToken(ctx context.Context) error {
 		return fmt.Errorf("failed to get token")
 	}
 
-	k.token = tokenResp.Data.Token
-	k.tokenExpiry = time.Now().Add(20 * time.Hour)
-	k.wsEndpoint = tokenResp.Data.InstanceServers[0].Endpoint
+	c.token = tokenResp.Data.Token
+	c.tokenExpiry = time.Now().Add(20 * time.Hour)
+	c.wsEndpoint = tokenResp.Data.InstanceServers[0].Endpoint
 	return nil
 }
 
+func (c *kucoinConfig) BuildSubscribeMessage(symbols []string) (interface{}, error) {
+	var pairs []string
+	for _, s := range symbols {
+		pairs = append(pairs, fmt.Sprintf("%s-USDT", strings.ToUpper(s)))
+	}
+	msg := map[string]interface{}{
+		"id":             time.Now().UnixMilli(),
+		"type":           "Subscribe",
+		"topic":          "/market/ticker:" + strings.Join(pairs, ","),
+		"privateChannel": false,
+		"response":       true,
+	}
+	return msg, nil
+}
+
+func (c *kucoinConfig) ParseTickerMessage(data []byte) (websocket.TickerEvent, error) {
+	var msg struct {
+		Type  string `json:"type"`
+		Topic string `json:"topic"`
+		Data  struct {
+			Price string `json:"price"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(data, &msg); err == nil && msg.Type == "message" {
+		return websocket.TickerEvent{
+			Symbol: msg.Topic,
+		}, nil
+	}
+	return websocket.TickerEvent{}, nil
+}
+
+func (c *kucoinConfig) NeedsPing() bool {
+	return true
+}
+
+func (c *kucoinConfig) GetPingInterval() time.Duration {
+	return 20 * time.Second
+}
+
+func (c *kucoinConfig) BuildPingMessage() interface{} {
+	return map[string]interface{}{
+		"id":   time.Now().UnixMilli(),
+		"type": "ping",
+	}
+}
+
+func (c *kucoinConfig) GetReconnectDelay() time.Duration {
+	return 2 * time.Second
+}
+
+// KuCoinWS is a WebSocket provider for KuCoin
+type KuCoinWS struct {
+	*BaseProvider
+	config *kucoinConfig
+}
+
+func NewKuCoinWS(c websocket.Cache, l websocket.Logger, bus websocket.TickerEventBus) *KuCoinWS {
+	config := NewKucoinConfig()
+	return &KuCoinWS{
+		BaseProvider: NewBaseProvider(c, l, bus, config),
+		config:       config,
+	}
+}
+
+// Connect overrides base to fetch token before connecting
 func (k *KuCoinWS) Connect(ctx context.Context) error {
 	k.Mu.Lock()
 	defer k.Mu.Unlock()
@@ -112,12 +165,13 @@ func (k *KuCoinWS) Connect(ctx context.Context) error {
 	default:
 	}
 
-	if err := k.getToken(ctx); err != nil {
+	if err := k.config.getToken(ctx); err != nil {
 		return err
 	}
 
-	wsURL := fmt.Sprintf("%s?token=%s&ConnectId=%d", k.wsEndpoint, k.token, time.Now().UnixMilli())
-	conn, _, err := gorilla.DefaultDialer.Dial(wsURL, nil)
+	wsURL := fmt.Sprintf("%s?token=%s&ConnectId=%d", k.config.wsEndpoint, k.config.token, time.Now().UnixMilli())
+	dialer := gorilla.DefaultDialer
+	conn, _, err := dialer.Dial(wsURL, nil)
 	if err != nil {
 		return err
 	}
@@ -129,131 +183,10 @@ func (k *KuCoinWS) Connect(ctx context.Context) error {
 		go k.readLoop(ctx)
 	}
 
-	if !k.pingStarted {
+	if k.config.NeedsPing() && !k.pingStarted {
 		k.pingStarted = true
 		go k.pingLoop(ctx)
 	}
 
 	return nil
-}
-
-func (k *KuCoinWS) Subscribe(symbols []string) error {
-	k.Mu.Lock()
-	defer k.Mu.Unlock()
-
-	if k.Conn == nil {
-		for _, s := range symbols {
-			k.Subs[s] = true
-		}
-		return fmt.Errorf("Connection not established")
-	}
-
-	var pairs []string
-	for _, s := range symbols {
-		pairs = append(pairs, fmt.Sprintf("%s-USDT", strings.ToUpper(s)))
-		k.Subs[s] = true
-	}
-
-	msg := map[string]interface{}{
-		"id":             time.Now().UnixMilli(),
-		"type":           "Subscribe",
-		"topic":          "/market/ticker:" + strings.Join(pairs, ","),
-		"privateChannel": false,
-		"response":       true,
-	}
-	return k.Conn.WriteJSON(msg)
-}
-
-func (k *KuCoinWS) Unsubscribe(symbols []string) error {
-	k.Mu.Lock()
-	defer k.Mu.Unlock()
-	for _, s := range symbols {
-		delete(k.Subs, s)
-	}
-	return nil
-}
-
-func (k *KuCoinWS) Close() error {
-	k.Mu.Lock()
-	defer k.Mu.Unlock()
-	k.DoneOnce.Do(func() { close(k.Done) })
-	if k.Conn != nil {
-		k.Conn.Close()
-		k.Conn = nil
-	}
-	k.ReadLoopRunning = false
-	k.pingStarted = false
-	return nil
-}
-
-func (k *KuCoinWS) readLoop(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-k.Done:
-			return
-		default:
-			k.Mu.Lock()
-			Conn := k.Conn
-			k.Mu.Unlock()
-			if Conn == nil {
-				time.Sleep(time.Second)
-				continue
-			}
-
-			_, message, err := Conn.ReadMessage()
-			if err != nil {
-				k.handleDisconnect()
-				continue
-			}
-
-			var msg struct {
-				Type  string `json:"type"`
-				Topic string `json:"topic"`
-				Data  struct {
-					Price string `json:"price"`
-				} `json:"data"`
-			}
-			if err := json.Unmarshal(message, &msg); err == nil && msg.Type == "message" {
-				k.Bus.Send(ctx, websocket.TickerEvent{
-					Symbol: msg.Topic,
-					Source: "KuCoin",
-				})
-			}
-		}
-	}
-}
-
-func (k *KuCoinWS) pingLoop(ctx context.Context) {
-	ticker := time.NewTicker(20 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-k.Done:
-			return
-		case <-ticker.C:
-			k.Mu.Lock()
-			if k.Conn != nil {
-				_ = k.Conn.WriteJSON(map[string]interface{}{
-					"id":   time.Now().UnixMilli(),
-					"type": "ping",
-				})
-			}
-			k.Mu.Unlock()
-		}
-	}
-}
-
-func (k *KuCoinWS) handleDisconnect() {
-	k.Mu.Lock()
-	if k.Conn != nil {
-		k.Conn.Close()
-		k.Conn = nil
-	}
-	k.Mu.Unlock()
-	time.Sleep(2 * time.Second)
-	k.Connect(context.Background())
 }

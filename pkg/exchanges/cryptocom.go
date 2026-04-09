@@ -15,78 +15,28 @@ import (
 
 const CryptoComBaseURL = "wss://stream.crypto.com/exchange/v1/market"
 
-type CryptoComWS struct {
-	Conn            *gorilla.Conn
-	Cache           websocket.Cache
-	Bus             websocket.TickerEventBus
-	Logger          websocket.Logger
-	Mu              sync.Mutex
-	Done            chan struct{}
-	DoneOnce        sync.Once
-	Subs            map[string]bool
-	LastConnectTime time.Time
-	ReadLoopRunning bool
+// cryptocomConfig implements ExchangeConfig for Crypto.com
+type cryptocomConfig struct{}
+
+func (c *cryptocomConfig) GetName() string {
+	return "Crypto.com"
 }
 
-func NewCryptoComWS(c websocket.Cache, l websocket.Logger, Bus websocket.TickerEventBus) *CryptoComWS {
-	return &CryptoComWS{
-		Cache:         c,
-		Bus:           Bus,
-		Logger:        l,
-		Done:          make(chan struct{}),
-		Subs:          make(map[string]bool),
-	}
+func (c *cryptocomConfig) GetBaseURL() string {
+	return CryptoComBaseURL
 }
 
-func (cws *CryptoComWS) Name() string { return "Crypto.com" }
-
-func (cws *CryptoComWS) Connect(ctx context.Context) error {
-	cws.Mu.Lock()
-	defer cws.Mu.Unlock()
-
-	if cws.Conn != nil {
-		return nil
-	}
-
-	conn, _, err := gorilla.DefaultDialer.DialContext(ctx, CryptoComBaseURL, nil)
-	if err != nil {
-		return err
-	}
-
-	cws.Conn = conn
-	cws.Done = make(chan struct{})
-	cws.DoneOnce = sync.Once{}
-
-	if !cws.ReadLoopRunning {
-		go cws.readLoop()
-		cws.ReadLoopRunning = true
-	}
-
-	return nil
-}
-
-func (cws *CryptoComWS) Subscribe(symbols []string) error {
-	cws.Mu.Lock()
-	defer cws.Mu.Unlock()
-
+func (c *cryptocomConfig) BuildSubscribeMessage(symbols []string) (interface{}, error) {
 	var channels []string
 	for _, s := range symbols {
 		formatted := strings.ToUpper(s)
 		if !strings.Contains(formatted, "_") {
-			// Basic heuristic: try to add underscore if missing, e.g. BTCUSDT -> BTC_USDT
-			// In production, a proper symbol mapper should be used
 			if strings.HasSuffix(formatted, "USDT") {
 				formatted = strings.TrimSuffix(formatted, "USDT") + "_USDT"
 			}
 		}
-		cws.Subs[formatted] = true
 		channels = append(channels, fmt.Sprintf("ticker.%s", formatted))
 	}
-
-	if cws.Conn == nil {
-		return nil
-	}
-
 	subMsg := map[string]interface{}{
 		"id":     time.Now().UnixNano(),
 		"method": "Subscribe",
@@ -94,52 +44,93 @@ func (cws *CryptoComWS) Subscribe(symbols []string) error {
 			"channels": channels,
 		},
 	}
-	return cws.Conn.WriteJSON(subMsg)
+	return subMsg, nil
 }
 
-func (cws *CryptoComWS) Unsubscribe(symbols []string) error {
-	cws.Mu.Lock()
-	defer cws.Mu.Unlock()
-	for _, s := range symbols {
-		delete(cws.Subs, strings.ToUpper(s))
+func (c *cryptocomConfig) ParseTickerMessage(data []byte) (websocket.TickerEvent, error) {
+	var msg map[string]interface{}
+	if err := json.Unmarshal(data, &msg); err != nil {
+		return websocket.TickerEvent{}, err
 	}
+
+	// Handle Heartbeat
+	if method, ok := msg["method"].(string); ok && method == "public/heartbeat" {
+		return websocket.TickerEvent{}, nil // Heartbeat handled in readLoop override
+	}
+
+	// Handle Ticker Data
+	if result, ok := msg["result"].(map[string]interface{}); ok {
+		if data, ok := result["data"].([]interface{}); ok && len(data) > 0 {
+			item := data[0].(map[string]interface{})
+			instrument := item["i"].(string)
+			price, _ := strconv.ParseFloat(fmt.Sprint(item["a"]), 64)
+			volume, _ := strconv.ParseFloat(fmt.Sprint(item["vv"]), 64)
+
+			return websocket.TickerEvent{
+				Symbol:      instrument,
+				Price:       price,
+				QuoteVolume: volume,
+			}, nil
+		}
+	}
+	return websocket.TickerEvent{}, nil
+}
+
+func (c *cryptocomConfig) NeedsPing() bool {
+	return false // Crypto.com uses heartbeat mechanism
+}
+
+func (c *cryptocomConfig) GetPingInterval() time.Duration {
+	return 0
+}
+
+func (c *cryptocomConfig) BuildPingMessage() interface{} {
 	return nil
 }
 
-func (cws *CryptoComWS) Close() error {
-	cws.Mu.Lock()
-	defer cws.Mu.Unlock()
-	cws.DoneOnce.Do(func() {
-		close(cws.Done)
-	})
-	if cws.Conn != nil {
-		err := cws.Conn.Close()
-		cws.Conn = nil
-		return err
-	}
-	return nil
+func (c *cryptocomConfig) GetReconnectDelay() time.Duration {
+	return 2 * time.Second
 }
 
-func (cws *CryptoComWS) readLoop() {
+// CryptoComWS is a WebSocket provider for Crypto.com
+type CryptoComWS struct {
+	*BaseProvider
+}
+
+func NewCryptoComWS(c websocket.Cache, l websocket.Logger, bus websocket.TickerEventBus) *CryptoComWS {
+	config := &cryptocomConfig{}
+	return &CryptoComWS{
+		BaseProvider: NewBaseProvider(c, l, bus, config),
+	}
+}
+
+// readLoop overrides base to handle Crypto.com's heartbeat mechanism
+func (c *CryptoComWS) readLoop(ctx context.Context) {
 	defer func() {
-		cws.Mu.Lock()
-		cws.ReadLoopRunning = false
-		cws.Mu.Unlock()
+		c.Mu.Lock()
+		c.ReadLoopRunning = false
+		c.Mu.Unlock()
 	}()
 
 	for {
 		select {
-		case <-cws.Done:
+		case <-ctx.Done():
+			return
+		case <-c.Done:
 			return
 		default:
-			if cws.Conn == nil {
+			c.Mu.Lock()
+			conn := c.Conn
+			c.Mu.Unlock()
+
+			if conn == nil {
 				time.Sleep(time.Second)
 				continue
 			}
 
-			_, message, err := cws.Conn.ReadMessage()
+			_, message, err := conn.ReadMessage()
 			if err != nil {
-				cws.handleDisconnect()
+				c.handleDisconnect()
 				continue
 			}
 
@@ -151,7 +142,7 @@ func (cws *CryptoComWS) readLoop() {
 			// Handle Heartbeat
 			if method, ok := msg["method"].(string); ok && method == "public/heartbeat" {
 				id, _ := msg["id"].(float64)
-				cws.Conn.WriteJSON(map[string]interface{}{
+				conn.WriteJSON(map[string]interface{}{
 					"id":     id,
 					"method": "public/respond-heartbeat",
 				})
@@ -159,34 +150,48 @@ func (cws *CryptoComWS) readLoop() {
 			}
 
 			// Handle Ticker Data
-			if result, ok := msg["result"].(map[string]interface{}); ok {
-				if data, ok := result["data"].([]interface{}); ok && len(data) > 0 {
-					for _, d := range data {
-						item := d.(map[string]interface{})
-						instrument := item["i"].(string)
-						price, _ := strconv.ParseFloat(fmt.Sprint(item["a"]), 64)
-						volume, _ := strconv.ParseFloat(fmt.Sprint(item["vv"]), 64)
+			event, err := c.config.ParseTickerMessage(message)
+			if err != nil {
+				continue
+			}
 
-						cws.Bus.Send(context.Background(), websocket.TickerEvent{
-							Symbol:      instrument,
-							Source:      "Crypto.com",
-							Price:       price,
-							QuoteVolume: volume,
-						})
-					}
+			if event.Symbol != "" {
+				c.Mu.Lock()
+				subscribed := c.Subs[event.Symbol]
+				c.Mu.Unlock()
+
+				if subscribed {
+					event.Source = "Crypto.com"
+					c.Bus.Send(ctx, event)
 				}
 			}
 		}
 	}
 }
 
-func (cws *CryptoComWS) handleDisconnect() {
-	cws.Mu.Lock()
-	if cws.Conn != nil {
-		cws.Conn.Close()
-		cws.Conn = nil
+// Connect overrides base to not start ping loop
+func (c *CryptoComWS) Connect(ctx context.Context) error {
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+
+	if c.Conn != nil {
+		return nil
 	}
-	cws.Mu.Unlock()
-	time.Sleep(2 * time.Second)
-	cws.Connect(context.Background())
+
+	dialer := gorilla.DefaultDialer
+	conn, _, err := dialer.DialContext(ctx, c.config.GetBaseURL(), nil)
+	if err != nil {
+		return err
+	}
+
+	c.Conn = conn
+	c.Done = make(chan struct{})
+	c.DoneOnce = sync.Once{}
+
+	if !c.ReadLoopRunning {
+		go c.readLoop(ctx)
+		c.ReadLoopRunning = true
+	}
+
+	return nil
 }

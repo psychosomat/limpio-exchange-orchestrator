@@ -20,12 +20,12 @@ const (
 )
 
 type WSHandler struct {
-	Manager        *websocket.WSManager
-	Logger         websocket.Logger
-	Upgrader       gorilla.Upgrader
-	ActiveWSConns  int32
-	MaxWSConns     int32
-	WsConnCounter  atomic.Uint64
+	Manager       *websocket.WSManager
+	Logger        websocket.Logger
+	Upgrader      gorilla.Upgrader
+	ActiveWSConns int32
+	MaxWSConns    int32
+	WsConnCounter atomic.Uint64
 }
 
 func NewWSHandler(m *websocket.WSManager, l websocket.Logger, maxConns int32) *WSHandler {

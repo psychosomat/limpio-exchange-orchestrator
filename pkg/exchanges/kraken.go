@@ -3,9 +3,7 @@ package exchanges
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	gorilla "github.com/gorilla/websocket"
@@ -13,93 +11,26 @@ import (
 )
 
 const (
-	KrakenBaseURL        = "wss://ws.kraken.com/v2"
-	KrakenMaxSubsPerConn = 20
+	KrakenBaseURL = "wss://ws.kraken.com/v2"
 )
 
-type KrakenWS struct {
-	Conn            *gorilla.Conn
-	Cache           websocket.Cache
-	Bus             websocket.TickerEventBus
-	Logger          websocket.Logger
-	Mu              sync.Mutex
-	Done            chan struct{}
-	DoneOnce        sync.Once
-	Subs            map[string]bool
-	LastConnectTime time.Time
-	ReadLoopRunning bool
-	pingStarted      bool
-	PingLoopStop     chan struct{}
-}
+// krakenConfig implements ExchangeConfig for Kraken
+type krakenConfig struct{}
 
-func NewKrakenWS(c websocket.Cache, l websocket.Logger, Bus websocket.TickerEventBus) *KrakenWS {
-	return &KrakenWS{
-		Cache:        c,
-		Bus:          Bus,
-		Logger:       l,
-		Done:         make(chan struct{}),
-		Subs:         make(map[string]bool),
-		PingLoopStop: make(chan struct{}),
-	}
-}
-
-func (k *KrakenWS) Name() string {
+func (c *krakenConfig) GetName() string {
 	return "Kraken"
 }
 
-func (k *KrakenWS) Connect(ctx context.Context) error {
-	k.Mu.Lock()
-	defer k.Mu.Unlock()
-
-	if k.Conn != nil {
-		k.Conn.Close()
-		k.Conn = nil
-	}
-
-	select {
-	case <-k.Done:
-		k.Done = make(chan struct{})
-		k.DoneOnce = sync.Once{}
-	default:
-	}
-
-	conn, _, err := gorilla.DefaultDialer.Dial(KrakenBaseURL, nil)
-	if err != nil {
-		return err
-	}
-	k.Conn = conn
-	k.LastConnectTime = time.Now()
-
-	if !k.ReadLoopRunning {
-		k.ReadLoopRunning = true
-		go k.readLoop(ctx)
-	}
-	if !k.pingStarted {
-		k.pingStarted = true
-		go k.pingLoop(ctx)
-	}
-
-	return nil
+func (c *krakenConfig) GetBaseURL() string {
+	return KrakenBaseURL
 }
 
-func (k *KrakenWS) Subscribe(symbols []string) error {
-	k.Mu.Lock()
-	defer k.Mu.Unlock()
-
-	if k.Conn == nil {
-		for _, s := range symbols {
-			k.Subs[s] = true
-		}
-		return fmt.Errorf("Connection not established")
-	}
-
+func (c *krakenConfig) BuildSubscribeMessage(symbols []string) (interface{}, error) {
 	var syms []string
 	for _, s := range symbols {
 		pair := strings.ReplaceAll(s+"_USDT", "_", "/")
 		syms = append(syms, pair)
-		k.Subs[s] = true
 	}
-
 	msg := map[string]interface{}{
 		"method": "Subscribe",
 		"params": map[string]interface{}{
@@ -107,76 +38,60 @@ func (k *KrakenWS) Subscribe(symbols []string) error {
 			"symbol":  syms,
 		},
 	}
-	return k.Conn.WriteJSON(msg)
+	return msg, nil
 }
 
-func (k *KrakenWS) Unsubscribe(symbols []string) error {
-	k.Mu.Lock()
-	defer k.Mu.Unlock()
-	for _, s := range symbols {
-		delete(k.Subs, s)
+func (c *krakenConfig) ParseTickerMessage(data []byte) (websocket.TickerEvent, error) {
+	var v2 struct {
+		Channel string `json:"channel"`
+		Type    string `json:"type"`
+		Data    []struct {
+			Symbol string      `json:"symbol"`
+			Last   interface{} `json:"last"`
+		} `json:"data"`
 	}
-	return nil
-}
-
-func (k *KrakenWS) Close() error {
-	k.Mu.Lock()
-	defer k.Mu.Unlock()
-	k.DoneOnce.Do(func() { close(k.Done) })
-	if k.Conn != nil {
-		k.Conn.Close()
-		k.Conn = nil
+	if err := json.Unmarshal(data, &v2); err != nil {
+		return websocket.TickerEvent{}, err
 	}
-	k.ReadLoopRunning = false
-	k.pingStarted = false
-	return nil
+	if v2.Channel == "ticker" && len(v2.Data) > 0 {
+		return websocket.TickerEvent{
+			Symbol: v2.Data[0].Symbol,
+		}, nil
+	}
+	return websocket.TickerEvent{}, nil
 }
 
-func (k *KrakenWS) readLoop(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-k.Done:
-			return
-		default:
-			k.Mu.Lock()
-			Conn := k.Conn
-			k.Mu.Unlock()
+func (c *krakenConfig) NeedsPing() bool {
+	return true
+}
 
-			if Conn == nil {
-				time.Sleep(time.Second)
-				continue
-			}
+func (c *krakenConfig) GetPingInterval() time.Duration {
+	return 20 * time.Second
+}
 
-			_, message, err := Conn.ReadMessage()
-			if err != nil {
-				k.handleDisconnect()
-				continue
-			}
+func (c *krakenConfig) BuildPingMessage() interface{} {
+	return nil // Kraken uses plain text JSON
+}
 
-			var v2 struct {
-				Channel string `json:"channel"`
-				Type    string `json:"type"`
-				Data    []struct {
-					Symbol string `json:"symbol"`
-					Last   interface{} `json:"last"`
-				} `json:"data"`
-			}
-			if err := json.Unmarshal(message, &v2); err == nil && v2.Channel == "ticker" {
-				for _, d := range v2.Data {
-					k.Bus.Send(ctx, websocket.TickerEvent{
-						Symbol: d.Symbol,
-						Source: "Kraken",
-					})
-				}
-			}
-		}
+func (c *krakenConfig) GetReconnectDelay() time.Duration {
+	return 2 * time.Second
+}
+
+// KrakenWS is a WebSocket provider for Kraken
+type KrakenWS struct {
+	*BaseProvider
+}
+
+func NewKrakenWS(c websocket.Cache, l websocket.Logger, bus websocket.TickerEventBus) *KrakenWS {
+	config := &krakenConfig{}
+	return &KrakenWS{
+		BaseProvider: NewBaseProvider(c, l, bus, config),
 	}
 }
 
+// readLoop overrides base to handle Kraken's JSON ping message
 func (k *KrakenWS) pingLoop(ctx context.Context) {
-	ticker := time.NewTicker(20 * time.Second)
+	ticker := time.NewTicker(k.config.GetPingInterval())
 	defer ticker.Stop()
 	for {
 		select {
@@ -192,15 +107,4 @@ func (k *KrakenWS) pingLoop(ctx context.Context) {
 			k.Mu.Unlock()
 		}
 	}
-}
-
-func (k *KrakenWS) handleDisconnect() {
-	k.Mu.Lock()
-	if k.Conn != nil {
-		k.Conn.Close()
-		k.Conn = nil
-	}
-	k.Mu.Unlock()
-	time.Sleep(2 * time.Second)
-	k.Connect(context.Background())
 }
