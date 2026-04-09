@@ -87,7 +87,13 @@ func (m *WSManager) RegisterProvider(p WebSocketProvider) {
 	m.Providers[name] = append(m.Providers[name], p)
 }
 
-var startOrder = []string{"Binance", "OKX", "Bybit", "Kraken", "Gate.io", "Bitget", "KuCoin", "MEXC", "Crypto.com", "Hyperliquid", "Coinbase"}
+var startOrder = []string{
+	"Binance", "OKX", "Bybit", "Kraken", "Gate.io", "Bitget", "KuCoin", "MEXC", "Crypto.com", "Hyperliquid", "Coinbase",
+	"Huobi", "Bitfinex", "Bitstamp", "Bithumb", "bitFlyer", "Upbit", "Gemini", "Poloniex", "Blockchain.com", "HitBTC",
+	"BitMart", "CoinEx", "XT.com", "LBank", "BingX", "Phemex", "Bitrue", "Coinone", "BTSE", "DigiFinex",
+	"Pionex", "AscendEX", "WhiteBIT", "ZB.com", "FMFW.io", "Bequant", "OKCoin", "ProBit", "Independent Reserve", "Bit.com",
+	"CoinDCX", "WazirX", "Coincheck", "Zaif", "Liquid", "Korbit", "EXX", "ViteX", "Biswap",
+}
 
 // Start starts all registered providers with staggered connect
 func (m *WSManager) Start(ctx context.Context) {

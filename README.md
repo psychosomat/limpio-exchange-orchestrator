@@ -1,6 +1,6 @@
 # Limpio Exchange WebSocket Orchestrator
 
-A high-performance Go library for orchestrating WebSocket connections across multiple cryptocurrency exchanges. This project provides a unified interface for real-time ticker data from 11 major exchanges with built-in connection management, automatic reconnections, and subscription sharding.
+A high-performance Go library for orchestrating WebSocket connections across multiple cryptocurrency exchanges. This project provides a unified interface for real-time ticker data from 50 major exchanges with built-in connection management, automatic reconnections, and subscription sharding.
 
 ## Supported Exchanges
 
@@ -18,7 +18,7 @@ A high-performance Go library for orchestrating WebSocket connections across mul
 
 ## Features
 
-- **Multi-Exchange Support**: Unified interface for 11 major exchanges.
+- **Multi-Exchange Support**: Unified interface for 50 major exchanges.
 - **Connection Management**: Staggered connection starts to avoid rate limiting.
 - **Automatic Reconnection**: Built-in logic for handling disconnections and daily refreshes.
 - **Subscription Management**: Efficient handling of symbol subscriptions with temporary subscription support.

@@ -26,7 +26,7 @@ Exchange-specific providers embed `BaseProvider` and only implement:
 - Override methods when necessary (e.g., custom readLoop for array-based messages)
 
 ### Exchange Providers
-Each cryptocurrency exchange (Binance, OKX, Bybit, Kraken, Gate.io, Bitget, KuCoin, MEXC, Crypto.com, Hyperliquid, Coinbase) has a dedicated provider that:
+Each cryptocurrency exchange (Binance, OKX, Bybit, Kraken, Gate.io, Bitget, KuCoin, MEXC, Crypto.com, Hyperliquid, Coinbase, Huobi, Bitfinex, Bitstamp, Bithumb, bitFlyer, Upbit, Gemini, Poloniex, Blockchain.com, HitBTC, BitMart, CoinEx, XT.com, LBank, BingX, Phemex, Bitrue, Coinone, BTSE, DigiFinex, Pionex, AscendEX, WhiteBIT, ZB.com, FMFW.io, Bequant, OKCoin, ProBit, Independent Reserve, Bit.com, CoinDCX, WazirX, Coincheck, Zaif, Liquid, Korbit, EXX, ViteX, Biswap) has a dedicated provider that:
 - Implements the `ExchangeConfig` interface for exchange-specific behavior
 - Embeds `BaseProvider` for common functionality
 - Handles exchange-specific subscription message formats
@@ -137,6 +137,6 @@ All errors support error unwrapping for error inspection.
 
 - **Decoupling**: The library is decoupled from specific logging or caching implementations via interfaces
 - **Lightweight**: Minimal dependencies, only gorilla/websocket for WebSocket communication
-- **Extensible**: New exchanges can be added by implementing the ExchangeConfig interface (~50 lines instead of ~200)
+- **Extensible**: New exchanges can be added by implementing the ExchangeConfig interface (~50 lines instead of ~200). Currently supports 50 major exchanges.
 - **Production-Ready**: Includes connection management, error handling, exponential backoff, and automatic reconnection
 - **Maintainable**: Base provider pattern reduces code duplication and makes updates easier

@@ -53,3 +53,159 @@ Each exchange has its own implementation details. Below is a summary of how each
 ### Coinbase
 - **Endpoint**: `wss://ws-feed.exchange.coinbase.com`
 - **Mechanism**: Uses the `ticker` channel. Maps product IDs to normalized base symbols.
+
+### Huobi
+- **Endpoint**: `wss://api.huobi.pro/ws`
+- **Mechanism**: Data is GZIP compressed. Uses ping/pong heartbeat. Subscribes to `market.{symbol}.ticker`.
+
+### Bitfinex
+- **Endpoint**: `wss://api-pub.bitfinex.com/ws/2`
+- **Mechanism**: Uses array-based messages. Maps channel IDs to symbols for ticker updates.
+
+### Bitstamp
+- **Endpoint**: `wss://ws.bitstamp.net`
+- **Mechanism**: Uses `live_ticker_{symbol}` channel format.
+
+### Bithumb
+- **Endpoint**: `wss://global-api.bithumb.pro/message/realtime`
+- **Mechanism**: Uses `ping`/`pong` commands. Subscribes to `ticker:{symbol}` topics.
+
+### bitFlyer
+- **Endpoint**: `wss://ws.lightning.bitflyer.com/v1`
+- **Mechanism**: JSON-RPC 2.0 format. Subscribes to `lightning_ticker_{SYMBOL}_USD`.
+
+### Upbit
+- **Endpoint**: `wss://api.upbit.com/websocket/v1`
+- **Mechanism**: Requires ticket and type fields in subscription message.
+
+### Gemini
+- **Endpoint**: `wss://api.gemini.com/v1/marketdata`
+- **Mechanism**: Simple subscription with symbols array.
+
+### Poloniex
+- **Endpoint**: `wss://api2.poloniex.com`
+- **Mechanism**: Uses ping event for keep-alive.
+
+### Blockchain.com
+- **Endpoint**: `wss://ws.blockchain.com/mercury-gateway/v1/ws`
+- **Mechanism**: Simple action-based subscription.
+
+### HitBTC
+- **Endpoint**: `wss://api.hitbtc.com/api/3/ws/public`
+- **Mechanism**: JSON-RPC style with method/params.
+
+### BitMart
+- **Endpoint**: `wss://ws-manager-compress.bitmart.com/api/v1`
+- **Mechanism**: Uses `op` field for operations (subscribe/ping).
+
+### CoinEx
+- **Endpoint**: `wss://ws.coinex.com/v1`
+- **Mechanism**: Simple `state.subscribe` method.
+
+### XT.com
+- **Endpoint**: `wss://stream.xt.com/public`
+- **Mechanism**: Uses stream-based ticker format.
+
+### LBank
+- **Endpoint**: `wss://api.lbkex.com/ws/v2`
+- **Mechanism**: Action-based with ping support.
+
+### BingX
+- **Endpoint**: `wss://open-api-swap.bingx.com/real-time`
+- **Mechanism**: Stream-based ticker format.
+
+### Phemex
+- **Endpoint**: `wss://phemex.com/ws`
+- **Mechanism**: Uses `ticker.subscribe` method.
+
+### Bitrue
+- **Endpoint**: `wss://ws.bitrue.com/api/v1`
+- **Mechanism**: Event-based subscription.
+
+### Coinone
+- **Endpoint**: `wss://api.coinone.co.kr/ws`
+- **Mechanism**: Request-type subscription.
+
+### BTSE
+- **Endpoint**: `wss://ws.btse.com/ws/v2`
+- **Mechanism**: Topic-based subscription.
+
+### DigiFinex
+- **Endpoint**: `wss://ws.digifinex.com/v1`
+- **Mechanism**: Method-based subscription.
+
+### Pionex
+- **Endpoint**: `wss://api.pionex.com/ws`
+- **Mechanism**: Stream-based ticker format.
+
+### AscendEX
+- **Endpoint**: `wss://ascendex.com/api/pro/v1/stream`
+- **Mechanism**: Uses `op` field for operations (subscribe/ping).
+
+### WhiteBIT
+- **Endpoint**: `wss://api.whitebit.com/ws`
+- **Mechanism**: Method-based subscription.
+
+### ZB.com
+- **Endpoint**: `wss://api.zb.com/ws`
+- **Mechanism**: Event-based with ping support.
+
+### FMFW.io
+- **Endpoint**: `wss://stream.fmfw.com`
+- **Mechanism**: Stream-based ticker format.
+
+### Bequant
+- **Endpoint**: `wss://api.bequant.io/ws`
+- **Mechanism**: Stream-based ticker format.
+
+### OKCoin
+- **Endpoint**: `wss://real.okcoin.com:8443/ws/v3`
+- **Mechanism**: Similar to OKX with `op` field.
+
+### ProBit
+- **Endpoint**: `wss://api.probit.com/api/exchange/v1/ws`
+- **Mechanism**: Channel-based subscription.
+
+### Independent Reserve
+- **Endpoint**: `wss://api.independentreserve.com/ws`
+- **Mechanism**: Action-based subscription.
+
+### Bit.com
+- **Endpoint**: `wss://api.bit.com/ws/v1`
+- **Mechanism**: Topic-based subscription.
+
+### CoinDCX
+- **Endpoint**: `wss://stream.coindcx.com`
+- **Mechanism**: Channel-based with ping support.
+
+### WazirX
+- **Endpoint**: `wss://stream.wazirx.com/ws`
+- **Mechanism**: Stream-based ticker format.
+
+### Coincheck
+- **Endpoint**: `wss://ws.coincheck.com`
+- **Mechanism**: Type-based subscription.
+
+### Zaif
+- **Endpoint**: `wss://ws.zaif.jp/ws/v1`
+- **Mechanism**: Command-based subscription.
+
+### Liquid
+- **Endpoint**: `wss://tap.liquid.com/ws`
+- **Mechanism**: Event-based with channels array.
+
+### Korbit
+- **Endpoint**: `wss://api.korbit.co.kr/v1/ws`
+- **Mechanism**: Event-based subscription.
+
+### EXX
+- **Endpoint**: `wss://api.exx.com/ws`
+- **Mechanism**: Stream-based ticker format.
+
+### ViteX
+- **Endpoint**: `wss://api.vitex.io/vite`
+- **Mechanism**: Action-based with ping support.
+
+### Biswap
+- **Endpoint**: `wss://api.biswap.com/ws`
+- **Mechanism**: Method-based subscription.
