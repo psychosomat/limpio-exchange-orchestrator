@@ -35,7 +35,7 @@ func (c *digifinexConfig) BuildSubscribeMessage(symbols []string) (interface{}, 
 	return map[string]interface{}{
 		"method": "ticker.subscribe",
 		"params": symbolsList,
-		"id": 1,
+		"id":     1,
 	}, nil
 }
 

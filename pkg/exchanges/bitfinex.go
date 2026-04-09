@@ -31,7 +31,7 @@ func (c *bitfinexConfig) BuildSubscribeMessage(symbols []string) (interface{}, e
 	for _, s := range symbols {
 		bitfinexSymbol := fmt.Sprintf("t%sUSD", strings.ToUpper(s))
 		msgs = append(msgs, map[string]interface{}{
-			"event":  "subscribe",
+			"event":   "subscribe",
 			"channel": "ticker",
 			"symbol":  bitfinexSymbol,
 		})
@@ -172,14 +172,22 @@ func (b *BitfinexWS) readLoop(ctx context.Context) {
 
 					b.Mu.Lock()
 					subscribed := b.Subs[symbol]
+					if !subscribed {
+						for subSym := range b.Subs {
+							if strings.HasPrefix(strings.ToUpper(symbol), strings.ToUpper(subSym)) {
+								subscribed = true
+								break
+							}
+						}
+					}
 					b.Mu.Unlock()
 
 					if subscribed {
 						b.Bus.Send(ctx, websocket.TickerEvent{
-							Symbol:      symbol,
-							Source:      "Bitfinex",
-							Price:       price,
-							BaseVolume:  volume,
+							Symbol:     symbol,
+							Source:     "Bitfinex",
+							Price:      price,
+							BaseVolume: volume,
 						})
 					}
 				}

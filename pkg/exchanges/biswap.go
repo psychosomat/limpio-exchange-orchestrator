@@ -33,8 +33,8 @@ func (c *biswapConfig) BuildSubscribeMessage(symbols []string) (interface{}, err
 		symbolsList = append(symbolsList, biswapSymbol)
 	}
 	return map[string]interface{}{
-		"method": "subscribe",
-		"topic":  "ticker",
+		"method":  "subscribe",
+		"topic":   "ticker",
 		"symbols": symbolsList,
 	}, nil
 }

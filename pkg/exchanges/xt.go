@@ -35,7 +35,7 @@ func (c *xtConfig) BuildSubscribeMessage(symbols []string) (interface{}, error) 
 	return map[string]interface{}{
 		"method": "SUBSCRIBE",
 		"params": []string{"ticker@" + strings.Join(symbolsList, ",")},
-		"id": 1,
+		"id":     1,
 	}, nil
 }
 

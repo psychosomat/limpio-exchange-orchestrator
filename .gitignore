@@ -254,6 +254,7 @@ temp/
 !.vscode/settings.json
 !.vscode/tasks.json
 !.vscode/launch.json
+AGENTS.md
 
 # Local Netlify folder
 .netlify

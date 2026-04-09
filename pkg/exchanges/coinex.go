@@ -35,7 +35,7 @@ func (c *coinexConfig) BuildSubscribeMessage(symbols []string) (interface{}, err
 	return map[string]interface{}{
 		"method": "state.subscribe",
 		"params": symbolsList,
-		"id": 1,
+		"id":     1,
 	}, nil
 }
 

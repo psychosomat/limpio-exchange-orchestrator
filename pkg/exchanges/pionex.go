@@ -35,7 +35,7 @@ func (c *pionexConfig) BuildSubscribeMessage(symbols []string) (interface{}, err
 	return map[string]interface{}{
 		"method": "SUBSCRIBE",
 		"params": []string{fmt.Sprintf("ticker@%s", strings.Join(symbolsList, ","))},
-		"id": 1,
+		"id":     1,
 	}, nil
 }
 

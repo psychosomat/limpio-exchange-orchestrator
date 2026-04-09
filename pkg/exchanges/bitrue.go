@@ -33,8 +33,8 @@ func (c *bitrueConfig) BuildSubscribeMessage(symbols []string) (interface{}, err
 		symbolsList = append(symbolsList, bitrueSymbol)
 	}
 	return map[string]interface{}{
-		"event": "sub",
-		"type":  "ticker",
+		"event":   "sub",
+		"type":    "ticker",
 		"symbols": symbolsList,
 	}, nil
 }

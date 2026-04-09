@@ -33,7 +33,7 @@ func (c *bitdotcomConfig) BuildSubscribeMessage(symbols []string) (interface{}, 
 		symbolsList = append(symbolsList, bitdotcomSymbol)
 	}
 	return map[string]interface{}{
-		"op": "subscribe",
+		"op":   "subscribe",
 		"args": []string{fmt.Sprintf("ticker@%s", strings.Join(symbolsList, ","))},
 	}, nil
 }

@@ -33,7 +33,7 @@ func (c *coincheckConfig) BuildSubscribeMessage(symbols []string) (interface{}, 
 		symbolsList = append(symbolsList, coincheckSymbol)
 	}
 	return map[string]interface{}{
-		"type": "subscribe",
+		"type":    "subscribe",
 		"channel": "ticker",
 		"symbols": symbolsList,
 	}, nil

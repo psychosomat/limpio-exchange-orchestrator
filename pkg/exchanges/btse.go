@@ -33,7 +33,7 @@ func (c *btseConfig) BuildSubscribeMessage(symbols []string) (interface{}, error
 		symbolsList = append(symbolsList, btseSymbol)
 	}
 	return map[string]interface{}{
-		"op": "subscribe",
+		"op":   "subscribe",
 		"args": []string{fmt.Sprintf("ticker@%s", strings.Join(symbolsList, ","))},
 	}, nil
 }

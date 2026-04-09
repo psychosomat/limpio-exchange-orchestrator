@@ -160,6 +160,14 @@ func (h *HuobiWS) readLoop(ctx context.Context) {
 
 			h.Mu.Lock()
 			subscribed := h.Subs[event.Symbol]
+			if !subscribed {
+				for subSym := range h.Subs {
+					if strings.HasPrefix(strings.ToUpper(event.Symbol), strings.ToUpper(subSym)) {
+						subscribed = true
+						break
+					}
+				}
+			}
 			h.Mu.Unlock()
 
 			if subscribed {

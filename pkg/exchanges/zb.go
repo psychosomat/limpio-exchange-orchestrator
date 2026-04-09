@@ -33,7 +33,7 @@ func (c *zbConfig) BuildSubscribeMessage(symbols []string) (interface{}, error) 
 		symbolsList = append(symbolsList, zbSymbol)
 	}
 	return map[string]interface{}{
-		"event": "addChannel",
+		"event":   "addChannel",
 		"channel": strings.Join(symbolsList, ","),
 	}, nil
 }
@@ -131,6 +131,14 @@ func (z *ZBWS) readLoop(ctx context.Context) {
 
 			z.Mu.Lock()
 			subscribed := z.Subs[event.Symbol]
+			if !subscribed {
+				for subSym := range z.Subs {
+					if strings.HasPrefix(strings.ToUpper(event.Symbol), strings.ToUpper(subSym)) {
+						subscribed = true
+						break
+					}
+				}
+			}
 			z.Mu.Unlock()
 
 			if subscribed {

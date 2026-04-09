@@ -158,6 +158,14 @@ func (c *CryptoComWS) readLoop(ctx context.Context) {
 			if event.Symbol != "" {
 				c.Mu.Lock()
 				subscribed := c.Subs[event.Symbol]
+				if !subscribed {
+					for subSym := range c.Subs {
+						if strings.HasPrefix(strings.ToUpper(event.Symbol), strings.ToUpper(subSym)) {
+							subscribed = true
+							break
+						}
+					}
+				}
 				c.Mu.Unlock()
 
 				if subscribed {

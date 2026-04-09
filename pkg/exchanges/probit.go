@@ -33,7 +33,7 @@ func (c *probitConfig) BuildSubscribeMessage(symbols []string) (interface{}, err
 		symbolsList = append(symbolsList, probitSymbol)
 	}
 	return map[string]interface{}{
-		"channel": "ticker",
+		"channel":    "ticker",
 		"market_ids": symbolsList,
 	}, nil
 }

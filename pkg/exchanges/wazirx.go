@@ -33,7 +33,7 @@ func (c *wazirxConfig) BuildSubscribeMessage(symbols []string) (interface{}, err
 		symbolsList = append(symbolsList, wazirxSymbol)
 	}
 	return map[string]interface{}{
-		"event": "subscribe",
+		"event":   "subscribe",
 		"streams": []string{fmt.Sprintf("ticker@%s", strings.Join(symbolsList, ","))},
 	}, nil
 }

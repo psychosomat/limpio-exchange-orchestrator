@@ -140,6 +140,14 @@ func (p *PoloniexWS) readLoop(ctx context.Context) {
 
 			p.Mu.Lock()
 			subscribed := p.Subs[event.Symbol]
+			if !subscribed {
+				for subSym := range p.Subs {
+					if strings.HasPrefix(strings.ToUpper(event.Symbol), strings.ToUpper(subSym)) {
+						subscribed = true
+						break
+					}
+				}
+			}
 			p.Mu.Unlock()
 
 			if subscribed {

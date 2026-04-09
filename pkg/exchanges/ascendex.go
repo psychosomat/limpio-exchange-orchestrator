@@ -40,8 +40,8 @@ func (c *ascendexConfig) BuildSubscribeMessage(symbols []string) (interface{}, e
 
 func (c *ascendexConfig) ParseTickerMessage(data []byte) (websocket.TickerEvent, error) {
 	var msg struct {
-		M string `json:"m"`
-		S string `json:"s"`
+		M    string `json:"m"`
+		S    string `json:"s"`
 		Data struct {
 			Symbol string `json:"s"`
 			Price  string `json:"c"`
@@ -134,6 +134,14 @@ func (a *AscendExWS) readLoop(ctx context.Context) {
 
 			a.Mu.Lock()
 			subscribed := a.Subs[event.Symbol]
+			if !subscribed {
+				for subSym := range a.Subs {
+					if strings.HasPrefix(strings.ToUpper(event.Symbol), strings.ToUpper(subSym)) {
+						subscribed = true
+						break
+					}
+				}
+			}
 			a.Mu.Unlock()
 
 			if subscribed {

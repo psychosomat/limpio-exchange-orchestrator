@@ -16,13 +16,17 @@ import (
 
 // Mock implementations for demonstration
 type simpleLogger struct{}
+
 func (l *simpleLogger) Info(f string, a ...interface{})  { log.Printf("[INFO] "+f, a...) }
 func (l *simpleLogger) Error(f string, a ...interface{}) { log.Printf("[ERROR] "+f, a...) }
 func (l *simpleLogger) Debug(f string, a ...interface{}) { log.Printf("[DEBUG] "+f, a...) }
 func (l *simpleLogger) Warn(f string, a ...interface{})  { log.Printf("[WARN] "+f, a...) }
 
 type simpleCache struct{}
-func (c *simpleCache) Set(ctx context.Context, k string, v interface{}, e interface{}) error { return nil }
+
+func (c *simpleCache) Set(ctx context.Context, k string, v interface{}, e interface{}) error {
+	return nil
+}
 func (c *simpleCache) Get(ctx context.Context, k string) (string, error) { return "", nil }
 
 func main() {

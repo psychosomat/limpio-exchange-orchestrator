@@ -114,6 +114,15 @@ func (b *BinanceWS) readLoop(ctx context.Context) {
 				symbol := strings.ToUpper(ticker.Symbol)
 				b.Mu.Lock()
 				subscribed := b.Subs[symbol]
+				// If not directly subscribed, check if any subscribed symbol is a prefix
+				if !subscribed {
+					for subSym := range b.Subs {
+						if strings.HasPrefix(symbol, strings.ToUpper(subSym)) {
+							subscribed = true
+							break
+						}
+					}
+				}
 				b.Mu.Unlock()
 
 				if subscribed {

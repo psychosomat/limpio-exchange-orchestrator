@@ -33,7 +33,7 @@ func (c *korbitConfig) BuildSubscribeMessage(symbols []string) (interface{}, err
 		symbolsList = append(symbolsList, korbitSymbol)
 	}
 	return map[string]interface{}{
-		"event": "subscribe",
+		"event":   "subscribe",
 		"channel": "ticker",
 		"symbols": symbolsList,
 	}, nil
@@ -41,7 +41,7 @@ func (c *korbitConfig) BuildSubscribeMessage(symbols []string) (interface{}, err
 
 func (c *korbitConfig) ParseTickerMessage(data []byte) (websocket.TickerEvent, error) {
 	var msg struct {
-		Event  string `json:"event"`
+		Event   string `json:"event"`
 		Channel string `json:"channel"`
 		Symbol  string `json:"symbol"`
 		Price   string `json:"last"`

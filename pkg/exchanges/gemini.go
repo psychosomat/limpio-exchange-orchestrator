@@ -40,11 +40,11 @@ func (c *geminiConfig) BuildSubscribeMessage(symbols []string) (interface{}, err
 
 func (c *geminiConfig) ParseTickerMessage(data []byte) (websocket.TickerEvent, error) {
 	var msg struct {
-		Type    string `json:"type"`
-		Symbol  string `json:"symbol"`
-		Events  []struct {
-			Price    string `json:"price"`
-			Volume   string `json:"volume"`
+		Type   string `json:"type"`
+		Symbol string `json:"symbol"`
+		Events []struct {
+			Price  string `json:"price"`
+			Volume string `json:"volume"`
 		} `json:"events"`
 	}
 

@@ -135,6 +135,14 @@ func (l *LBankWS) readLoop(ctx context.Context) {
 
 			l.Mu.Lock()
 			subscribed := l.Subs[event.Symbol]
+			if !subscribed {
+				for subSym := range l.Subs {
+					if strings.HasPrefix(strings.ToUpper(event.Symbol), strings.ToUpper(subSym)) {
+						subscribed = true
+						break
+					}
+				}
+			}
 			l.Mu.Unlock()
 
 			if subscribed {

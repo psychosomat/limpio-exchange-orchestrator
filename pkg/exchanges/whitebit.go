@@ -35,7 +35,7 @@ func (c *whitebitConfig) BuildSubscribeMessage(symbols []string) (interface{}, e
 	return map[string]interface{}{
 		"method": "ticker.subscribe",
 		"params": symbolsList,
-		"id": 1,
+		"id":     1,
 	}, nil
 }
 

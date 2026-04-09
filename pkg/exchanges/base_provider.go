@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"strings"
 	"sync"
 	"time"
 
@@ -201,6 +202,16 @@ func (b *BaseProvider) readLoop(ctx context.Context) {
 
 			b.Mu.Lock()
 			subscribed := b.Subs[event.Symbol]
+			// If not directly subscribed, check if any subscribed symbol is a prefix
+			// (e.g., subscribed "BTC" matches received "BTCUSDT" or "BTC-USDT")
+			if !subscribed {
+				for subSym := range b.Subs {
+					if strings.HasPrefix(strings.ToUpper(event.Symbol), strings.ToUpper(subSym)) {
+						subscribed = true
+						break
+					}
+				}
+			}
 			b.Mu.Unlock()
 
 			if subscribed {

@@ -34,7 +34,7 @@ func (c *hitbtcConfig) BuildSubscribeMessage(symbols []string) (interface{}, err
 	}
 	return map[string]interface{}{
 		"method": "subscribe",
-		"ch":    "ticker",
+		"ch":     "ticker",
 		"params": map[string]interface{}{
 			"symbols": symbolsList,
 		},

@@ -139,6 +139,14 @@ func (b *BitMartWS) readLoop(ctx context.Context) {
 
 			b.Mu.Lock()
 			subscribed := b.Subs[event.Symbol]
+			if !subscribed {
+				for subSym := range b.Subs {
+					if strings.HasPrefix(strings.ToUpper(event.Symbol), strings.ToUpper(subSym)) {
+						subscribed = true
+						break
+					}
+				}
+			}
 			b.Mu.Unlock()
 
 			if subscribed {

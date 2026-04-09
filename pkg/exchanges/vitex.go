@@ -33,8 +33,8 @@ func (c *vitexConfig) BuildSubscribeMessage(symbols []string) (interface{}, erro
 		symbolsList = append(symbolsList, vitexSymbol)
 	}
 	return map[string]interface{}{
-		"action": "subscribe",
-		"topic":  "ticker",
+		"action":  "subscribe",
+		"topic":   "ticker",
 		"symbols": symbolsList,
 	}, nil
 }
@@ -133,6 +133,14 @@ func (v *ViteXWS) readLoop(ctx context.Context) {
 
 			v.Mu.Lock()
 			subscribed := v.Subs[event.Symbol]
+			if !subscribed {
+				for subSym := range v.Subs {
+					if strings.HasPrefix(strings.ToUpper(event.Symbol), strings.ToUpper(subSym)) {
+						subscribed = true
+						break
+					}
+				}
+			}
 			v.Mu.Unlock()
 
 			if subscribed {
